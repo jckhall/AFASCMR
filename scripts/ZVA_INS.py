@@ -32,10 +32,9 @@ if __name__ == "__main__":
     params = get_params(participant_id, DEFAULT_PARAMS)
     df = load_waveforms(participant_id)
     
-    # Extract T1 data (baseline) and convert to seconds immediately
-    t1_time_s = df[TIME_T1_COL].dropna() / 1000.0  # convert ms to seconds
-    t1_flow = df[FLOW_T1_COL].dropna()
-    t1_pressure = df[PRESSURE_T1_COL].dropna()
+    t1_time_s = df[TIME_T2_COL].dropna() / 1000.0  # convert ms to seconds
+    t1_flow = df[FLOW_T2_COL].dropna()
+    t1_pressure = df[PRESSURE_T2_COL].dropna()
     
     # Create 128Hz time array for pressure starting at zero (in seconds)
     dt_128hz_s = 1.0 / 128.0  # seconds per sample at 128 Hz
@@ -44,15 +43,23 @@ if __name__ == "__main__":
     # Upsample flow to 128Hz
     flow_time_resampled_s, flow_resampled, fs_actual = resample_signal(t1_time_s, t1_flow, target_fs=128.0)
     
-    # Align pressure to flow using CT timing (convert CT from ms to seconds)
+    # Align flow to CT timing (keep pressure stationary)
     ct_timing_s = params['CT_1_T1'] / 1000.0
-    pressure_aligned, _ = align_to_reference(t1_pressure, flow_resampled, ct_timing_s * 1000.0, fs=128.0)
+    flow_peak_idx = np.argmax(flow_resampled)
+    flow_peak_time = flow_time_resampled_s[flow_peak_idx]
     
-    # Trim to common length
-    min_len = min(len(flow_time_resampled_s), len(pressure_aligned))
-    time_common_s = flow_time_resampled_s[:min_len]
-    flow_common = flow_resampled[:min_len]
-    pressure_common = pressure_aligned[:min_len]
+    # Calculate time shift needed to move flow peak to CT timing
+    time_shift = ct_timing_s - flow_peak_time
+    flow_time_aligned = flow_time_resampled_s + time_shift
+    
+    # Use pressure's original 128Hz timeline as reference
+    time_common_s = pressure_time_s
+    pressure_common = t1_pressure
+    
+    # Interpolate flow onto pressure's timeline  
+    from scipy.interpolate import interp1d
+    flow_interp = interp1d(flow_time_aligned, flow_resampled, bounds_error=False, fill_value=np.nan)
+    flow_common = flow_interp(time_common_s)
     
     # Calculate flow gradient (foot to 95% time-to-peak)
     flow_grad_results = compute_gradient(flow_common, time_common_s)
@@ -67,7 +74,6 @@ if __name__ == "__main__":
     pressure_grad = (pressure_end_val - pressure_foot_val) / (flow_end_time - flow_foot_time)
     
     print(f"Flow gradient: {flow_grad:.2f}, Pressure gradient: {pressure_grad:.2f}")
-    print(f"Time span: {flow_foot_time:.3f}s to {flow_end_time:.3f}s")
     
     # Create dataframe of processed signals
     signals_df = pd.DataFrame({
@@ -75,7 +81,9 @@ if __name__ == "__main__":
         'flow': flow_common,
         'pressure': pressure_common
     })
-    head(signals_df.head())
+    
+    print(f"\nProcessed signals DataFrame:")
+    # print(display(signals_df))
     print(f"Shape: {signals_df.shape}")
     
     # Plot with gradient lines
