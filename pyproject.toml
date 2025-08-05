@@ -7,7 +7,7 @@ name = "as-afterload"
 version = "0.1.0"
 description = "Aortic stenosis afterload research study"
 authors = [
-    {name = "Research Team", email = "research@example.com"}
+    {name = "Jack Hall", email = "jackedwinhall@gmail.com"}
 ]
 readme = "README.md"
 requires-python = ">=3.8"
